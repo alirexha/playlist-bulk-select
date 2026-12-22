@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playlist Bulk Select: tick many videos in a YouTube playlist</title>
+<meta name="description" content="A browser extension for YouTube playlists. Tick many videos, then remove them together or copy their links in one line.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<link rel="canonical" href="https://alirexha.github.io/playlist-bulk-select/">
+<link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="favicon-96.png">
+<link rel="apple-touch-icon" href="favicon-128.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Playlist Bulk Select">
+<meta property="og:description" content="A browser extension for YouTube playlists. Tick many videos, then remove them together or copy their links in one line.">
+<meta property="og:url" content="https://alirexha.github.io/playlist-bulk-select/">
+<meta property="og:image" content="https://alirexha.github.io/playlist-bulk-select/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A list of videos with three of them ticked, and a bar with Copy links and Remove.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f6b632" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#3f2144" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="fonts/sansita-800-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<main>
+<div class="leaf hero">
+  <div class="spine">
+    <div class="brand"><img src="favicon-128.png" alt="" width="36" height="36">Playlist Bulk Select</div>
+    <div class="pitch">
+      <h1>Select many videos&nbsp;in&nbsp;a YouTube playlist</h1>
+      <p>Tick the ones you want. Then remove them together, or copy all their links in one line.</p>
+      <div class="get">
+        <a class="button" href="https://github.com/alirexha/playlist-bulk-select/releases/latest">Download</a>
+        <a href="https://github.com/alirexha/playlist-bulk-select">Source code</a>
+      </div>
+    </div>
+    <div class="slip">
+      <b id="slip-title">Try the list</b>
+      <p id="slip" tabindex="0" aria-labelledby="slip-title">One video is ticked already. Tick more, or Shift+click a box to take everything between. Then press Copy links. The text lands here and on your clipboard.</p>
+    </div>
+  </div>
+  <section class="demo" id="demo" aria-label="Demo: a made-up playlist">
+    <header><h2>Sunday evening</h2><p class="meta" id="total">8 videos</p></header>
+    <div class="stage">
+    <ol class="rows">
+      <li class="item" data-id="example-001"><span class="n">1</span><span class="pic"><img src="art/train.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">Night train through the pines</span><span class="d">3:04:10</span></span></li>
+      <li class="item" data-id="example-002"><span class="n">2</span><span class="pic"><img src="art/knife.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">Sharpening a kitchen knife on one stone</span><span class="d">14:32</span></span></li>
+      <li class="item" data-id="example-003"><span class="n">3</span><span class="pic"><img src="art/tap.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">Stopping a dripping tap</span><span class="d">9:48</span></span></li>
+      <li class="item" data-id="example-004"><span class="n">4</span><span class="pic"><img src="art/knot.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">Six knots worth knowing</span><span class="d">21:05</span></span></li>
+      <li class="item" data-id="example-005"><span class="n">5</span><span class="pic"><img src="art/guitar.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">The F chord, taken slowly</span><span class="d">17:20</span></span></li>
+      <li class="item" data-id="example-006"><span class="n">6</span><span class="pic"><img src="art/kite.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">A kite from two sticks and a bag</span><span class="d">26:41</span></span></li>
+      <li class="item" data-id="example-007"><span class="n">7</span><span class="pic"><img src="art/lighthouse.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">A day at the lighthouse</span><span class="d">48:15</span></span></li>
+      <li class="item" data-id="example-008"><span class="n">8</span><span class="pic"><img src="art/bird.svg" alt="" width="320" height="180"></span><span class="what"><span class="t">Birds you can hear from a window</span><span class="d">33:57</span></span></li>
+    </ol>
+    <p class="back" hidden><button type="button" id="back">Put the removed videos back</button></p>
+    <div class="dock" id="dock"></div>
+    </div>
+  </section>
+</div>
+
+<section class="leaf part" aria-labelledby="install">
+  <div class="spine"><div class="pinned"><h2 id="install">Install</h2><p>It is not in the browser stores. You add it from a file.</p></div></div>
+  <div class="side">
+    <div class="browser">
+      <h3>Zen, Firefox Developer Edition, Firefox Nightly</h3>
+      <ol class="steps">
+        <li>Open <code>about:config</code>, search for <code>xpinstall.signatures.required</code> and set it to <code>false</code>. The browser then accepts add-ons that Mozilla has not signed, so be careful which ones you add.</li>
+        <li>Download the <code>.xpi</code> file from the <a href="https://github.com/alirexha/playlist-bulk-select/releases/latest">latest release</a>.</li>
+        <li>If the browser does not offer to add it by itself, open <code>about:addons</code>, click the gear, choose <b>Install Add-on From File</b> and pick the file.</li>
+      </ol>
+      <p class="note">The normal Firefox release refuses unsigned add-ons and ignores that setting. There you can only try it until the next restart: open <code>about:debugging</code>, click <b>This Firefox</b>, then <b>Load Temporary Add-on</b>.</p>
+    </div>
+    <div class="browser">
+      <h3>Chrome, Edge, Brave and other Chromium browsers</h3>
+      <ol class="steps">
+        <li>Download the <code>.zip</code> file from the <a href="https://github.com/alirexha/playlist-bulk-select/releases/latest">latest release</a> and unpack it into a folder you will keep.</li>
+        <li>Open <code>chrome://extensions</code> and switch on <b>Developer mode</b>.</li>
+        <li>Click <b>Load unpacked</b> and pick the folder.</li>
+      </ol>
+      <p class="note">The browser reads the extension from that folder, so do not delete it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="leaf part" aria-labelledby="use">
+  <div class="spine"><div class="pinned"><h2 id="use">Use</h2><p>Open any playlist on youtube.com. Every video gets a box when you point at it.</p></div></div>
+  <div class="side">
+    <dl class="moves">
+      <div><dt><span class="dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-7.6"/></svg></span></dt><dd>Click the round box on a thumbnail. The bar appears at the bottom of the page.</dd></div>
+      <div><dt><span class="key">Shift</span><span class="dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.5 12.5l3.6 3.6 7.4-7.6"/></svg></span></dt><dd>Ticks everything between the last box you clicked and this one.</dd></div>
+      <div><dt><span class="key">Select all</span></dt><dd>YouTube loads a long playlist in parts. This loads the rest first, then ticks every video.</dd></div>
+      <div><dt><span class="key solid">Copy links</span></dt><dd>Copies the links on one line in playlist order, with a dash between them.</dd></div>
+      <div><dt><span class="key warn">Remove</span></dt><dd>The first press asks. A second press within 4 seconds removes them all. It only shows on playlists you may edit, such as your own and Watch later.</dd></div>
+      <div><dt><span class="key">Clear</span></dt><dd>Takes every tick away. <b>Esc</b> does the same.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="leaf part" aria-labelledby="data">
+  <div class="spine"><div class="pinned"><h2 id="data">What it reads and sends</h2><p>It talks to YouTube and to nobody else.</p></div></div>
+  <div class="side">
+    <dl class="facts">
+      <div><dt>Reads</dt><dd><p>The videos on the playlist page you have open: their ids and their places in the list.</p></dd></div>
+      <div><dt>Sends</dt><dd><p>Nothing, until you press Remove twice. Then it gives YouTube&rsquo;s own page the same command as the menu item Remove from playlist, for all the ticked videos at once.</p><p>The extension itself makes no request and reads no cookie.</p></dd></div>
+      <div><dt>Keeps</dt><dd><p>Nothing. The ticks are gone when you leave the playlist.</p></dd></div>
+      <div><dt>Asks for</dt><dd><p>Access to <code>www.youtube.com</code>, and no other permission.</p></dd></div>
+      <div><dt>Limits</dt><dd><p>YouTube hides deleted and private videos, so they cannot be ticked. If YouTube changes its page, the boxes or Remove may stop working until the extension is updated.</p></dd></div>
+    </dl>
+  </div>
+</section>
+</main>
+
+<footer class="leaf">
+  <div class="spine"><img src="art/close.svg" alt="" width="640" height="300"></div>
+  <div class="side">
+    <p>Not affiliated with YouTube or Google. The titles and links in the demo are made up.</p>
+    <p>Free under the MIT licence. Made by <a href="https://github.com/alirexha">alirexha</a>, who also made <a href="https://alirexha.github.io/dm-bulk-select/">DM Bulk Select</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

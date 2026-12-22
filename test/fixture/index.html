@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- A small model of a YouTube playlist page: only the element names, the row data and the
+     "remove" command that the extension uses. Titles and ids are made up. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Playlist model</title>
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #fff; color: #17151a; }
+  ytd-browse, #primary, ytd-playlist-video-list-renderer, ytd-continuation-item-renderer { display: block; }
+  #primary { max-width: 900px; margin: 0 auto; padding: 28px 24px 120px; }
+  h1 { margin: 0 0 2px 12px; font-size: 26px; line-height: 1.2; }
+  .sub { margin: 0 0 18px 12px; color: #6a6470; }
+  ytd-playlist-video-renderer, yt-lockup-view-model { display: flex; align-items: center; gap: 18px; padding: 8px 12px; }
+  .n { width: 20px; text-align: right; color: #6a6470; font-variant-numeric: tabular-nums; }
+  ytd-thumbnail, .pic { position: relative; flex: none; display: block; width: 160px; height: 90px; border-radius: 10px; overflow: hidden; }
+  ytd-thumbnail img, .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .t { font-size: 17px; font-weight: 600; }
+  .d { color: #6a6470; }
+  ytd-continuation-item-renderer { height: 60px; }
+</style>
+</head>
+<body>
+<script>
+  const VIDEOS = [
+    ['train', 'Night train through the pines', '3:04:10'],
+    ['knife', 'Sharpening a kitchen knife on one stone', '14:32'],
+    ['tap', 'Stopping a dripping tap', '9:48'],
+    ['knot', 'Six knots worth knowing', '21:05'],
+    ['guitar', 'The F chord, taken slowly', '17:20'],
+    ['kite', 'A kite from two sticks and a bag', '26:41'],
+    ['lighthouse', 'A day at the lighthouse', '48:15'],
+    ['bird', 'Birds you can hear from a window', '33:57'],
+  ];
+  const TOTAL = 130, PAGE = 100;
+  const query = new URLSearchParams(location.search);
+  const tag = (name, cls, ...kids) => {
+    const e = document.createElement(name);
+    if (cls) e.className = cls;
+    e.append(...kids);
+    return e;
+  };
+
+  function makeRow(list, n) {
+    const [art, title, time] = VIDEOS[(n - 1) % VIDEOS.length];
+    const videoId = `example-${String(n).padStart(3, '0')}`;
+    const pic = tag('img');
+    pic.src = `/art/${art}.svg`;
+    pic.alt = '';
+    const link = tag('a', '', pic);
+    link.href = `/watch?v=${videoId}&index=${n}`;
+    link.addEventListener('click', e => { e.preventDefault(); window.__opened = (window.__opened || 0) + 1; });
+    const text = tag('div', '', tag('div', 't', title), tag('div', 'd', time));
+    if (list === 'THEIRS') return tag('yt-lockup-view-model', '', tag('span', 'pic', link), text);
+    const row = tag('ytd-playlist-video-renderer', '', tag('span', 'n', String(n)), tag('ytd-thumbnail', '', link), text);
+    const setVideoId = `${list}-row-${n}`;
+    row.data = {
+      videoId, setVideoId, index: { simpleText: String(n) },
+      menu: { menuRenderer: { items: [{ menuServiceItemRenderer: { serviceEndpoint: { playlistEditEndpoint: {
+        playlistId: list,
+        actions: [{ setVideoId, action: 'ACTION_REMOVE_VIDEO' }],
+        clientActions: [{ playlistRemoveVideosAction: { setVideoIds: [setVideoId] } }],
+      } } } }] } },
+    };
+    return row;
+  }
+
+  function show(list) {
+    const total = list === 'THEIRS' ? 8 : list === 'OTHERMINE' ? 12 : TOTAL;
+    const holder = tag('ytd-playlist-video-list-renderer');
+    let n = 0;
+    const add = to => { while (n < to) holder.append(makeRow(list, ++n)); };
+    add(Math.min(PAGE, total));
+    if (n < total) {
+      const more = tag('ytd-continuation-item-renderer');
+      holder.append(more);
+      new IntersectionObserver((seen, watcher) => {
+        if (!seen.some(s => s.isIntersecting)) return;
+        watcher.disconnect();
+        setTimeout(() => { more.remove(); add(total); }, query.has('slow') ? 900 : 200);
+      }).observe(more);
+    }
+    if (!query.has('nocommand')) {
+      holder.resolveCommand = command => { // like the real page: the list changes before the server answers
+        const { playlistId, actions, clientActions } = command.playlistEditEndpoint;
+        fetch('/youtubei/v1/browse/edit_playlist', { method: 'POST', body: JSON.stringify({ playlistId, actions }) });
+        const gone = clientActions[0].playlistRemoveVideosAction.setVideoIds;
+        for (const r of holder.querySelectorAll('ytd-playlist-video-renderer')) if (gone.includes(r.data.setVideoId)) r.remove();
+      };
+    }
+    const primary = tag('div', '', tag('h1', '', 'Sunday evening'), tag('p', 'sub', `${total} videos`), holder);
+    primary.id = 'primary';
+    const browse = tag('ytd-browse', '', primary);
+    browse.setAttribute('page-subtype', 'playlist');
+    document.querySelector('ytd-browse')?.remove();
+    document.body.prepend(browse);
+  }
+
+  window.__openInApp = list => {
+    document.dispatchEvent(new Event('yt-navigate-start'));
+    history.pushState(null, '', `/playlist?list=${list}`);
+    show(list);
+    document.dispatchEvent(new Event('yt-navigate-finish'));
+  };
+  show(query.get('list'));
+</script>
+</body>
+</html>
