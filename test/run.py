@@ -161,9 +161,29 @@ def run(p, ext, profile):
     box.nth(3).click(modifiers=["Shift"])
     press("remove")
     check("the first Remove only asks", state()["remove"] == "Remove 3?" and not fake.edits, state()["remove"])
-    page.click(".ytpb-bar [data-act=remove]")
+    page.click(".ytpb-bar [data-act=clear]")
+    # Double clicks, quick and slow. Windows counts two clicks up to 500 ms apart as one double click.
+    for name, gap in (("quick", 0), ("slow", 480)):
+        box.nth(1).click()
+        box.nth(3).click(modifiers=["Shift"])
+        b = page.locator(".ytpb-bar [data-act=remove]").bounding_box()
+        page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+        for n in (1, 2):
+            page.mouse.down(click_count=n)
+            page.mouse.up(click_count=n)
+            page.wait_for_timeout(gap if n == 1 else 100)
+        check(f"a {name} double click does not remove", not fake.edits and state()["remove"] == "Remove 3?", state()["remove"])
+        press("clear")
+    # Enter held down: the keyboard repeats the press until the key goes up.
+    box.nth(1).click()
+    box.nth(3).click(modifiers=["Shift"])
+    page.focus(".ytpb-bar [data-act=remove]")
+    page.keyboard.down("Enter")
+    page.wait_for_timeout(500)
+    page.keyboard.down("Enter")
+    page.keyboard.up("Enter")
     page.wait_for_timeout(100)
-    check("a double click does not remove", not fake.edits)
+    check("holding Enter does not remove", not fake.edits and state()["remove"] == "Remove 3?", state()["remove"])
     page.wait_for_timeout(500)
     press("remove")
     page.wait_for_function("document.querySelector('.ytpb-toast').textContent === 'Removed 3 videos'")
@@ -173,19 +193,18 @@ def run(p, ext, profile):
     check("the rest of the list stays", ids() == before[:1] + before[4:])
     box.nth(0).click()
     press("remove")
-    page.wait_for_function("document.querySelector('.ytpb-bar [data-act=remove]').textContent === 'Remove'", timeout=6000)
+    page.wait_for_function("document.querySelector('.ytpb-bar [data-act=remove]').textContent === 'Remove'")
     check("the question goes away after 4 seconds", len(fake.edits) == 1)
 
     # YouTube refuses.
     fake.answer = {"error": {"message": "Sorry, something went wrong."}}
     page.wait_for_timeout(450)
+    page.evaluate("window.__beforeReload = true")
     press("remove")
     page.wait_for_timeout(500)
     press("remove")
     page.wait_for_function("document.querySelector('.ytpb-toast').textContent.startsWith('Sorry, something went wrong.')")
-    with page.expect_event("load", timeout=6000):
-        pass
-    page.wait_for_selector(".ytpb-check", state="attached")
+    page.wait_for_function("!window.__beforeReload && document.querySelectorAll('.ytpb-check').length")
     check("a refusal is shown and the page reloads", state()["rows"] == 100)
     fake.answer = {"status": "STATUS_SUCCEEDED"}
 

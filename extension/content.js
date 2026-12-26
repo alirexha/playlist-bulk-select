@@ -95,8 +95,10 @@
     const b = e.target.closest('button');
     if (!b || b.disabled || busy) return;
     if (e.detail) b.blur(); // mouse click: no leftover focus ring
-    ({ all: selectAll, clear: clearSelection, copy: copyLinks, remove: onRemove })[b.dataset.act]?.();
+    ({ all: selectAll, clear: clearSelection, copy: copyLinks, remove: onRemove })[b.dataset.act]?.(e);
   });
+  // Enter held down repeats the press, and a repeat is not a confirmation.
+  bar.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); });
 
   function mountUI() {
     if (!bar.isConnected && document.body) document.body.append(bar, toastEl);
@@ -232,7 +234,7 @@
 
   // ---------- remove ----------
 
-  function onRemove() {
+  function onRemove(e) {
     const n = picked().length;
     if (!n) return;
     if (!confirmTimer) {
@@ -242,7 +244,8 @@
       confirmTimer = setTimeout(resetConfirm, 4000);
       return;
     }
-    if (performance.now() - armedAt < 400) return; // a double-click is not a confirmation
+    // A double click is not a confirmation. The browser counts it with the speed set in the system.
+    if (e.detail > 1 || performance.now() - armedAt < 400) return;
     resetConfirm();
     removeSelected();
   }
