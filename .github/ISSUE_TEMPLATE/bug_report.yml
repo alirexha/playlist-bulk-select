@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work on YouTube
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        YouTube changes its page often, so the exact browser version helps a lot.
+        Please leave out links to private playlists.
+
+  - type: input
+    id: version
+    attributes:
+      label: Extension version
+      description: It is on the extension's card in `about:addons` or `chrome://extensions`.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: "Zen 1.27.1b"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: part
+    attributes:
+      label: What does not work?
+      options:
+        - "The boxes do not show"
+        - "Select all"
+        - "Shift+click range"
+        - "Copy links"
+        - "Remove"
+        - "Something else"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, and what happened?
+      placeholder: |
+        1. I opened a playlist with about 300 videos
+        2. I clicked ...
+        3. I expected ..., but ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: console
+    attributes:
+      label: Console messages
+      description: Press F12, open Console and copy any red lines. Skip this if there are none.
+      render: text
