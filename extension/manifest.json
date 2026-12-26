@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Playlist Bulk Select",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Select many videos in a YouTube playlist, then remove them together or copy their links in one line.",
   "author": "alirexha",
   "homepage_url": "https://github.com/alirexha/playlist-bulk-select",

@@ -4,7 +4,7 @@ every request to www.youtube.com is answered from test/fixture/, and anything el
 
 Setup:   pip install -r test/requirements.txt && playwright install chromium
 Run:     python test/run.py
-         python test/run.py --packed dist/playlist-bulk-select-1.0.0.zip   (test a packed file)
+         python test/run.py --packed dist/playlist-bulk-select-1.0.1.zip   (test a packed file)
          python test/run.py --picture docs/screenshot.png      (make the README picture)
 """
 import argparse
