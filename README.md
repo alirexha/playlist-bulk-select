@@ -66,7 +66,7 @@ All of this is in one file you can read: [`extension/content.js`](extension/cont
 The test runs the real extension on a local model of the page. It needs no account and no network, and it blocks every request that leaves the model:
 
 ```
-pip install playwright
+pip install -r test/requirements.txt
 playwright install chromium
 python test/run.py
 ```

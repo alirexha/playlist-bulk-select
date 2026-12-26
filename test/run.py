@@ -2,7 +2,7 @@
 """Checks the extension on a local model of a YouTube playlist page. No account and no network:
 every request to www.youtube.com is answered from test/fixture/, and anything else is blocked.
 
-Setup:   pip install playwright && playwright install chromium
+Setup:   pip install -r test/requirements.txt && playwright install chromium
 Run:     python test/run.py
          python test/run.py --packed dist/playlist-bulk-select-1.0.0.zip   (test a packed file)
          python test/run.py --picture docs/screenshot.png      (make the README picture)

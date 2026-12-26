@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The job only reads the code, so its token gets no write access.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: test/requirements.txt
+      - run: pip install -r test/requirements.txt
+      # The tests need the full Chromium: the small headless shell cannot load extensions.
+      - run: playwright install --with-deps --no-shell chromium
+      - name: test the source folder
+        run: python test/run.py
+      - name: build the release files
+        run: python pack.py
+      - name: test the packed file
+        run: python test/run.py --packed dist/*.zip
