@@ -53,7 +53,7 @@ Open a playlist at `youtube.com/playlist?list=…` and point at a video. A round
 ## Privacy
 
 - **It reads** the playlist page you have open: the video ids and their places in the list.
-- **It sends** nothing until you confirm Remove. Then it hands YouTube's own page one "remove from playlist" command for the ticked videos, the same command the menu next to a video uses. YouTube's page signs it and sends it to YouTube. The extension itself makes no request and reads no cookie.
+- **It sends** nothing until you confirm Remove. Then it hands YouTube's own page a "remove from playlist" command, the same one the menu next to a video uses, with up to 50 ticked videos in each. YouTube's page signs it and sends it to YouTube. The extension itself makes no request and reads no cookie.
 - **It keeps** nothing. There is no storage, no analytics, no update check and no other server.
 - **It asks for** access to `www.youtube.com` and for no other permission.
 

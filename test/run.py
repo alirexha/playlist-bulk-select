@@ -4,10 +4,11 @@ every request to www.youtube.com is answered from test/fixture/, and anything el
 
 Setup:   pip install -r test/requirements.txt && playwright install chromium
 Run:     python test/run.py
-         python test/run.py --packed dist/playlist-bulk-select-1.0.1.zip   (test a packed file)
+         python test/run.py --packed dist/playlist-bulk-select-1.0.2.zip   (test a packed file)
          python test/run.py --picture docs/screenshot.png      (make the README picture)
 """
 import argparse
+import gzip
 import json
 import pathlib
 import sys
@@ -54,7 +55,7 @@ class Fake:
         elif url.path.startswith("/art/"):
             route.fulfill(path=ROOT / "docs" / url.path[1:], content_type="image/svg+xml")
         elif url.path == "/youtubei/v1/browse/edit_playlist":
-            self.edits.append({"body": json.loads(req.post_data)})
+            self.edits.append({"body": json.loads(gzip.decompress(req.post_data_buffer))})
             route.fulfill(json=self.answer)
         else:
             route.abort()
@@ -63,7 +64,7 @@ class Fake:
 STATE = """() => ({
   boxes: document.querySelectorAll('.ytpb-check').length,
   ticked: document.querySelectorAll('.ytpb-check[aria-checked="true"]').length,
-  rows: document.querySelectorAll('ytd-playlist-video-renderer, yt-lockup-view-model').length,
+  rows: document.querySelectorAll('ytd-playlist-video-list-renderer ytd-playlist-video-renderer, [data-target-id] yt-lockup-view-model').length,
   bar: document.querySelector('.ytpb-bar').classList.contains('ytpb-show'),
   count: document.querySelector('.ytpb-count').textContent,
   remove: (b => b.hidden ? '' : b.textContent)(document.querySelector('.ytpb-bar [data-act=remove]')),
@@ -104,7 +105,16 @@ def run(p, ext, profile):
     state = lambda: page.evaluate(STATE)
     press = lambda act: page.click(f".ytpb-bar [data-act={act}]")
     clip = lambda: page.evaluate("navigator.clipboard.readText()")
-    ids = lambda: page.evaluate("[...document.querySelectorAll('ytd-playlist-video-renderer')].map(r => r.data.setVideoId)")
+    ids = lambda: page.evaluate("[...document.querySelectorAll('ytd-playlist-video-list-renderer ytd-playlist-video-renderer')].map(r => r.data.setVideoId)")
+    ran = lambda: page.evaluate("[...new Set(window.__ran)].join()")
+    removed = lambda: [[a["setVideoId"] for a in e["body"]["actions"] if a["action"] == "ACTION_REMOVE_VIDEO"] for e in fake.edits]
+
+    def remove():
+        press("remove")
+        page.wait_for_timeout(450)
+        press("remove")
+
+    toast_is = lambda text: page.wait_for_function("t => document.querySelector('.ytpb-toast').textContent.startsWith(t)", arg=text)
     link = lambda n: f"https://www.youtube.com/watch?v=example-{n:03d}"
     box = page.locator(".ytpb-check")
 
@@ -141,6 +151,15 @@ def run(p, ext, profile):
     page.wait_for_function("document.querySelector('.ytpb-count').textContent === '130 selected'")
     check("Select all loads and ticks all 130", state()["ticked"] == 130)
     check("Select all puts the page back where it was", page.evaluate("scrollY") == y)
+    page.keyboard.press("Escape")
+
+    # A short playlist: YouTube shows suggestions under it, and they are not part of it.
+    load("list=SHORT")
+    check("suggestions get no box", state()["boxes"] == 4, f"{state()['boxes']} boxes")
+    box.nth(0).click()
+    press("all")
+    page.wait_for_timeout(300)
+    check("Select all takes only the playlist, at once", state()["count"] == "4 selected", state()["count"])
     page.keyboard.press("Escape")
 
     # Another playlist opens while Select all is still loading.
@@ -189,7 +208,8 @@ def run(p, ext, profile):
     page.wait_for_function("document.querySelector('.ytpb-toast').textContent === 'Removed 3 videos'")
     sent = [e["body"]["actions"] for e in fake.edits]
     want = [[{"setVideoId": i, "action": "ACTION_REMOVE_VIDEO"} for i in before[1:4]]]
-    check("one request removes exactly the ticked videos", sent == want)
+    check("one request removes exactly the ticked videos", sent == want and ran() == "menu row", ran())
+    check("the pressed menu row is taken away again", not page.locator("ytd-menu-service-item-renderer").count())
     check("the rest of the list stays", ids() == before[:1] + before[4:])
     box.nth(0).click()
     press("remove")
@@ -208,7 +228,31 @@ def run(p, ext, profile):
     check("a refusal is shown and the page reloads", state()["rows"] == 100)
     fake.answer = {"status": "STATUS_SUCCEEDED"}
 
-    # YouTube's own command is gone: say so and send nothing.
+    # More than 50 go out in parts, and a request that leaves late is not sent twice or taken for the next part.
+    load("list=MINE&late")
+    before = ids()
+    fake.edits.clear()
+    box.nth(0).click()
+    box.nth(59).click(modifiers=["Shift"])
+    remove()
+    toast_is("Removed 60 videos")
+    check("60 videos on a slow page: two requests, each once", removed() == [before[:50], before[50:60]] and ids() == before[60:],
+          str([len(r) for r in removed()]))
+
+    # The menu row does nothing any more: the second way takes over, and keeps the lead for the next part.
+    # A video saved to Watch later in the meantime uses the same address and is not taken for the answer.
+    load("list=MINE&nomenurow")
+    before = ids()
+    fake.edits.clear()
+    box.nth(0).click()
+    box.nth(59).click(modifiers=["Shift"])
+    remove()
+    page.evaluate("id => window.__saveToWatchLater(id)", before[0])
+    toast_is("Removed 60 videos")
+    check("without the menu row the second way removes them", removed() == [[], before[:50], before[50:60]] and ids() == before[60:] and ran() == "event",
+          f"{[len(r) for r in removed()]} by {ran()}")
+
+    # YouTube's page takes no command at all: say so and send nothing.
     load("list=MINE&nocommand")
     before = ids()
     fake.edits.clear()
@@ -220,6 +264,17 @@ def run(p, ext, profile):
     page.wait_for_timeout(1500)
     check("without YouTube's own command nothing is sent", not fake.edits and ids() == before)
 
+    # Another playlist is opened while Remove still waits. Its rows have the same ids, and no tick may move over.
+    load("list=MINE&nocommand")
+    fake.edits.clear()
+    box.nth(0).click()
+    box.nth(2).click(modifiers=["Shift"])
+    remove()
+    page.evaluate("window.__openInApp('OTHERMINE')")
+    toast_is("YouTube changed its page")
+    s = state()
+    check("ticks never move to a playlist opened during a removal", s["ticked"] == 0 and not s["bar"] and not fake.edits, s["count"])
+
     # Someone else's playlist: the newer row element, no Remove.
     load("list=THEIRS")
     box.nth(0).click()
@@ -229,6 +284,12 @@ def run(p, ext, profile):
     press("copy")
     page.wait_for_function("document.querySelector('.ytpb-toast').textContent === 'Copied 3 links'")
     check("other people's playlists: copy works", clip() == " - ".join(link(n) for n in (1, 2, 3)))
+    load("list=THEIRSLONG")
+    box.nth(0).click()
+    press("all")
+    page.wait_for_timeout(1500)
+    s = state()
+    check("other people's playlists: Select all loads all 130 and nothing else", s["count"] == "130 selected" and s["boxes"] == 130, s["count"])
 
     allowed = {f"GET {ORIGIN}/playlist", f"POST {ORIGIN}/youtubei/v1/browse/edit_playlist"}
     extra = {r for r in fake.requests if r not in allowed and not r.startswith(f"GET {ORIGIN}/art/") and not r.endswith("/favicon.ico")}
