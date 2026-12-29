@@ -7,8 +7,10 @@
   window.__ytpbLoaded = true;
 
   // Own playlists use the classic row (with removal data); other people's use the newer lockup row.
-  const ROW = 'ytd-playlist-video-renderer, yt-lockup-view-model';
+  // YouTube's "Suggestions" under a short playlist are classic rows too, but outside the list element.
+  const ROW = 'ytd-playlist-video-list-renderer ytd-playlist-video-renderer, yt-lockup-view-model';
   const CHUNK = 50;        // remove actions per request
+  const START_MS = 3000;   // how long to wait for YouTube's page to send a removal request
   const REPLY_MS = 20000;  // how long to wait for YouTube to answer one removal request
   const NS = 'http://www.w3.org/2000/svg';
 
@@ -27,8 +29,12 @@
   const scope = () => onPlaylist() ? document.querySelector('ytd-browse[page-subtype="playlist"]:not([hidden])') : null;
   const root = () => { const s = scope(); return s ? s.querySelector('#primary') || s : null; };
   const listEl = () => scope()?.querySelector('ytd-playlist-video-list-renderer') || null;
-  const rows = () => { const r = root(); return r ? [...r.querySelectorAll(ROW)] : []; };
-  const moreEl = () => root()?.querySelector('ytd-continuation-item-renderer') || null;
+  // Only the playlist itself: YouTube puts suggestions and recommended playlists under it, with a loader of their own.
+  const videosEl = () => root()?.querySelector(`yt-item-section-renderer[data-target-id="${CSS.escape(playlistId())}"]`)
+    || listEl()
+    || root();
+  const rows = () => { const r = videosEl(); return r ? [...r.querySelectorAll(ROW)] : []; };
+  const moreEl = () => videosEl()?.querySelector('ytd-continuation-item-renderer, yt-continuation-item-view-model') || null;
 
   function info(row) {
     const raw = dataOf(row);
@@ -51,12 +57,13 @@
   const current = () => rows().map(info).filter(i => i.key);
   const picked = () => current().filter(i => selected.has(i.key));
 
-  // A row's own "Remove from <playlist>" command. Finding one means removal is allowed here.
+  // A row's own "Remove from <playlist>" menu item. Finding one means removal is allowed here.
   function removeTemplate(items) {
     for (const it of items) {
       for (const m of it.data?.menu?.menuRenderer?.items || []) {
-        const ep = m.menuServiceItemRenderer?.serviceEndpoint;
-        if (ep?.playlistEditEndpoint?.actions?.some(a => a.action === 'ACTION_REMOVE_VIDEO')) return ep;
+        const item = m.menuServiceItemRenderer;
+        const actions = item?.serviceEndpoint?.playlistEditEndpoint?.actions;
+        if (actions?.some(a => a.action === 'ACTION_REMOVE_VIDEO')) return item;
       }
     }
     return null;
@@ -170,11 +177,12 @@
     sync();
   }
 
+  // Counts turns and not the clock: a page that was frozen for a while still gets its full time.
   const until = (fn, ms) => new Promise(resolve => {
-    const t0 = performance.now();
+    let turns = Math.ceil(ms / 150);
     (function tick() {
       if (fn()) return resolve(true);
-      if (performance.now() - t0 > ms) return resolve(false);
+      if (turns-- <= 0) return resolve(false);
       setTimeout(tick, 150);
     })();
   });
@@ -186,7 +194,9 @@
       if (!more) return;
       const n = rows().length;
       more.scrollIntoView({ block: 'center' });
-      if (!await until(() => rows().length > n || !moreEl(), 12000)) return;
+      const moved = () => rows().length > n || playlistId() !== id;
+      if (!await until(() => moved() || !moreEl(), 12000)) return;
+      if (!moved()) await until(() => moved() || moreEl(), 1500); // the loader can go before its rows come
       setText(countEl, `Loading… ${rows().length}`);
     }
   }
@@ -257,58 +267,94 @@
     setText(removeBtn, 'Remove');
   }
 
-  // YouTube updates the list before the server answers, so the reply is read off window.fetch.
-  const replyWaiters = [];
+  // YouTube takes the rows away, then sends the request, then gets the answer. The answer is read off window.fetch.
+  let waiting = null; // { id, done } of a removal whose request was not seen yet
   let fetchHooked = false;
+
+  // The actions in a playlist request, which YouTube packs with gzip. Null when it cannot be read.
+  async function requestActions(input, init) {
+    try {
+      if (init?.body instanceof ReadableStream) return null; // reading it would take it away from YouTube
+      const bytes = await (input instanceof Request ? input.clone() : new Request(input, init)).arrayBuffer();
+      const packed = new Uint8Array(bytes, 0, 2).join() === '31,139';
+      const body = new Blob([bytes]).stream();
+      const json = await new Response(packed ? body.pipeThrough(new DecompressionStream('gzip')) : body).json();
+      return json.actions || [];
+    } catch { return null; }
+  }
+
   function hookFetch() {
     if (fetchHooked) return;
     fetchHooked = true;
     const orig = window.fetch;
-    window.fetch = function (input) {
-      const p = orig.apply(this, arguments);
-      if (replyWaiters.length) {
-        const url = String(input instanceof Request ? input.url : input);
-        if (url.includes('/youtubei/v1/browse/edit_playlist')) {
-          const done = replyWaiters.shift();
-          p.then(r => r.clone().json().then(
-            json => done({ ok: r.ok, status: r.status, json }),
-            () => done({ ok: r.ok, status: r.status, json: null })
-          ), err => done({ ok: false, status: 0, json: { error: { message: String(err) } } }));
-        }
+    window.fetch = function (input, init) {
+      const mine = waiting;
+      if (!mine || !String(input instanceof Request ? input.url : input).includes('/youtubei/v1/browse/edit_playlist')) {
+        return orig.apply(this, arguments);
       }
+      const actions = requestActions(input, init); // before the request uses up its body
+      const p = orig.apply(this, arguments);
+      const answer = p.then(r => r.clone().json().then(
+        json => ({ ok: r.ok, status: r.status, json }),
+        () => ({ ok: r.ok, status: r.status, json: null })
+      ), err => ({ ok: false, status: 0, json: { error: { message: String(err) } } }));
+      actions.then(list => {
+        // Saving a video or moving one uses the same address. Only the removal of these rows counts.
+        if (waiting !== mine || (list && !list.some(a => a.action === 'ACTION_REMOVE_VIDEO' && a.setVideoId === mine.id))) return;
+        waiting = null;
+        answer.then(mine.done);
+      });
       return p;
     };
   }
 
-  function nextReply(ms) {
-    let waiter;
-    const promise = new Promise(resolve => {
-      const timer = setTimeout(() => { drop(); resolve({ timeout: true }); }, ms);
-      waiter = v => { clearTimeout(timer); resolve(v); };
-      replyWaiters.push(waiter);
-    });
-    const drop = () => { const i = replyWaiters.indexOf(waiter); if (i >= 0) replyWaiters.splice(i, 1); };
-    return { promise, drop };
-  }
+  // Two ways to hand YouTube's page a command. It has no fixed one: `list.resolveCommand` went away in
+  // December 2026. The second is used only when the first does nothing.
+  const SENDERS = [
+    // The row of YouTube's own video menu, kept out of sight and pressed.
+    (list, item) => {
+      const menuRow = el('ytd-menu-service-item-renderer', 'ytpb-menu-row');
+      menuRow.style.display = 'none';
+      list.append(menuRow);
+      menuRow.data = item;
+      menuRow.click();
+    },
+    // The event YouTube's elements send to the app.
+    (list, item) => {
+      list.dispatchEvent(new CustomEvent('yt-action', {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        detail: { actionName: 'yt-service-request', optionalAction: false, args: [list, item.serviceEndpoint], returnValue: [] },
+      }));
+    },
+  ];
 
-  // One combined "Remove" command through YouTube's own pipeline.
+  // One "Remove" command for up to CHUNK videos, through YouTube's own page.
   // YouTube signs the request and updates the list, the count and its own toast.
-  function nativeRemove(list, template, ids) {
-    const ep = JSON.parse(JSON.stringify(template));
-    const pe = ep.playlistEditEndpoint;
+  async function nativeRemove(list, template, ids) {
+    const item = JSON.parse(JSON.stringify(template));
+    const pe = item.serviceEndpoint.playlistEditEndpoint;
     pe.actions = ids.map(setVideoId => ({ setVideoId, action: 'ACTION_REMOVE_VIDEO' }));
     for (const a of pe.clientActions || []) {
       if (a.playlistRemoveVideosAction) a.playlistRemoveVideosAction.setVideoIds = ids;
     }
     hookFetch();
-    const reply = nextReply(REPLY_MS);
+    const reply = new Promise(done => { waiting = { id: ids[0], done }; });
+    // Taken: the request is out, or the rows are gone and it will follow. A second command now would be a double.
+    const taken = () => !waiting || !rows().some(r => dataOf(r)?.setVideoId === ids[0]);
     try {
-      list.resolveCommand(ep);
-    } catch (err) {
-      reply.drop();
-      return Promise.resolve({ ok: false, status: 0, json: { error: { message: String(err) } } });
+      for (const send of [...SENDERS]) {
+        try { send(list, item); } catch (err) { console.warn('[Playlist Bulk Select]', err); }
+        if (!await until(taken, START_MS)) continue;
+        if (send !== SENDERS[0]) SENDERS.reverse(); // the next part starts with the way that works
+        return await Promise.race([reply, new Promise(resolve => setTimeout(resolve, REPLY_MS, { timeout: true }))]);
+      }
+      return { unsent: true };
+    } finally {
+      waiting = null;
+      document.querySelector('.ytpb-menu-row')?.remove();
     }
-    return reply.promise;
   }
 
   async function removeSelected() {
@@ -319,18 +365,25 @@
       return;
     }
     const list = listEl();
-    if (typeof list?.resolveCommand !== 'function') {
-      toast('YouTube changed its page, so Remove needs an update of this extension', 6000);
-      return;
-    }
+    const id = playlistId();
     setBusy(true, `Removing ${items.length}…`);
     let done = 0;
     let problem = null;
     for (let i = 0; i < items.length && !problem; i += CHUNK) {
+      if (playlistId() !== id) {
+        problem = 'another page was opened';
+        break;
+      }
       const part = items.slice(i, i + CHUNK);
       const ids = part.map(p => p.setVideoId);
       const res = await nativeRemove(list, template, ids);
-      if (res.timeout) problem = 'YouTube did not answer';
+      if (res.unsent && !done) { // nothing left the page, so the list is still right
+        setBusy(false);
+        toast('YouTube changed its page, so Remove needs an update of this extension', 6000);
+        return;
+      }
+      if (res.unsent) problem = 'YouTube stopped taking the command';
+      else if (res.timeout) problem = 'YouTube did not answer';
       else if (!res.ok || res.json?.status !== 'STATUS_SUCCEEDED') {
         problem = String(res.json?.error?.message || `YouTube refused (HTTP ${res.status})`).replace(/[.!\s]+$/, '');
       } else {
@@ -341,8 +394,9 @@
     setBusy(false);
     anchorKey = null;
     if (problem) {
-      toast(`${done ? `Removed ${done}, then stopped: ` : ''}${problem}. Reloading to show the real list…`, 6000);
-      setTimeout(() => location.reload(), 2500);
+      const here = () => playlistId() === id;
+      toast(`${done ? `Removed ${done}, then stopped: ` : ''}${problem}${here() ? '. Reloading to show the real list…' : ''}`, 6000);
+      if (here()) setTimeout(() => { if (here()) location.reload(); }, 2500);
       return;
     }
     toast(`Removed ${plural(done, 'video')}`);
@@ -412,9 +466,9 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   // Clear at the start of an in-app page change too, so rows of the old list are never acted on.
+  // Also during a removal: two playlists can hold rows with the same setVideoId, and a tick must not move over.
   for (const t of ['yt-navigate-start', 'yt-navigate-finish']) {
     document.addEventListener(t, () => {
-      if (busy) return;
       selected.clear();
       anchorKey = null;
       resetConfirm();

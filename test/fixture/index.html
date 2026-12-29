@@ -1,13 +1,13 @@
 <!doctype html>
-<!-- A small model of a YouTube playlist page: only the element names, the row data and the
-     "remove" command that the extension uses. Titles and ids are made up. -->
+<!-- A small model of a YouTube playlist page: only the element names, the row data and the ways to
+     hand over a "remove" command that the extension uses. Titles and ids are made up. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Playlist model</title>
 <style>
   body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #fff; color: #17151a; }
-  ytd-browse, #primary, ytd-playlist-video-list-renderer, ytd-continuation-item-renderer { display: block; }
+  ytd-browse, #primary, ytd-playlist-video-list-renderer, yt-item-section-renderer, ytd-continuation-item-renderer, yt-continuation-item-view-model { display: block; }
   #primary { max-width: 900px; margin: 0 auto; padding: 28px 24px 120px; }
   h1 { margin: 0 0 2px 12px; font-size: 26px; line-height: 1.2; }
   .sub { margin: 0 0 18px 12px; color: #6a6470; }
@@ -51,9 +51,9 @@
     link.href = `/watch?v=${videoId}&index=${n}`;
     link.addEventListener('click', e => { e.preventDefault(); window.__opened = (window.__opened || 0) + 1; });
     const text = tag('div', '', tag('div', 't', title), tag('div', 'd', time));
-    if (list === 'THEIRS') return tag('yt-lockup-view-model', '', tag('span', 'pic', link), text);
+    if (list.startsWith('THEIRS')) return tag('yt-lockup-view-model', '', tag('span', 'pic', link), text);
     const row = tag('ytd-playlist-video-renderer', '', tag('span', 'n', String(n)), tag('ytd-thumbnail', '', link), text);
-    const setVideoId = `${list}-row-${n}`;
+    const setVideoId = `row-${n}`; // the same in every list, as it can be on YouTube
     row.data = {
       videoId, setVideoId, index: { simpleText: String(n) },
       menu: { menuRenderer: { items: [{ menuServiceItemRenderer: { serviceEndpoint: { playlistEditEndpoint: {
@@ -65,14 +65,55 @@
     return row;
   }
 
+  // YouTube's page runs a command from a pressed menu row, or from an event that reaches the app.
+  // The rows leave first, then a packed request goes out. `late` holds that request back.
+  async function edit(playlistId, actions) {
+    if (query.has('late')) await new Promise(resolve => setTimeout(resolve, 3500));
+    const packed = new Blob([JSON.stringify({ playlistId, actions })]).stream().pipeThrough(new CompressionStream('gzip'));
+    await fetch(new Request('/youtubei/v1/browse/edit_playlist', {
+      method: 'POST', headers: { 'content-encoding': 'gzip' }, body: await new Response(packed).arrayBuffer(),
+    })).then(r => r.json());
+  }
+  window.__ran = [];
+  function run(way, command) {
+    window.__ran.push(way);
+    const { playlistId, actions, clientActions } = command.playlistEditEndpoint;
+    const gone = clientActions[0].playlistRemoveVideosAction.setVideoIds;
+    for (const r of document.querySelectorAll('ytd-playlist-video-renderer')) if (gone.includes(r.data.setVideoId)) r.remove();
+    edit(playlistId, actions);
+  }
+  window.__saveToWatchLater = setVideoId => edit('WL', [{ setVideoId, action: 'ACTION_ADD_VIDEO' }]);
+  if (!query.has('nomenurow') && !query.has('nocommand')) {
+    customElements.define('ytd-menu-service-item-renderer', class extends HTMLElement {
+      constructor() { super(); this.addEventListener('click', () => run('menu row', this.data.serviceEndpoint)); }
+    });
+  }
+  document.addEventListener('yt-action', e => {
+    if (e.detail.actionName === 'yt-service-request' && !query.has('nocommand')) run('event', e.detail.args[1]);
+  });
+
+  // What YouTube puts under a playlist: rows of the same kind that are not part of it, and a loader that stays.
+  function under(list) {
+    const theirs = list.startsWith('THEIRS');
+    const block = tag(theirs ? 'yt-item-section-renderer' : 'ytd-item-section-renderer', '', tag('h2', '', 'Suggestions'));
+    for (let n = 901; n < 904; n++) {
+      const row = makeRow(list, n);
+      if (!theirs) row.data = { videoId: row.data.videoId, menu: { menuRenderer: { items: [] } } };
+      block.append(row);
+    }
+    return [block, tag(theirs ? 'yt-continuation-item-view-model' : 'ytd-continuation-item-renderer')];
+  }
+
   function show(list) {
-    const total = list === 'THEIRS' ? 8 : list === 'OTHERMINE' ? 12 : TOTAL;
-    const holder = tag('ytd-playlist-video-list-renderer');
+    const total = { THEIRS: 8, OTHERMINE: 12, SHORT: 4 }[list] || TOTAL;
+    const theirs = list.startsWith('THEIRS');
+    const holder = tag(theirs ? 'yt-item-section-renderer' : 'ytd-playlist-video-list-renderer');
+    if (theirs) holder.dataset.targetId = list;
     let n = 0;
     const add = to => { while (n < to) holder.append(makeRow(list, ++n)); };
     add(Math.min(PAGE, total));
     if (n < total) {
-      const more = tag('ytd-continuation-item-renderer');
+      const more = tag(theirs ? 'yt-continuation-item-view-model' : 'ytd-continuation-item-renderer');
       holder.append(more);
       new IntersectionObserver((seen, watcher) => {
         if (!seen.some(s => s.isIntersecting)) return;
@@ -80,15 +121,7 @@
         setTimeout(() => { more.remove(); add(total); }, query.has('slow') ? 900 : 200);
       }).observe(more);
     }
-    if (!query.has('nocommand')) {
-      holder.resolveCommand = command => { // like the real page: the list changes before the server answers
-        const { playlistId, actions, clientActions } = command.playlistEditEndpoint;
-        fetch('/youtubei/v1/browse/edit_playlist', { method: 'POST', body: JSON.stringify({ playlistId, actions }) });
-        const gone = clientActions[0].playlistRemoveVideosAction.setVideoIds;
-        for (const r of holder.querySelectorAll('ytd-playlist-video-renderer')) if (gone.includes(r.data.setVideoId)) r.remove();
-      };
-    }
-    const primary = tag('div', '', tag('h1', '', 'Sunday evening'), tag('p', 'sub', `${total} videos`), holder);
+    const primary = tag('div', '', tag('h1', '', 'Sunday evening'), tag('p', 'sub', `${total} videos`), holder, ...under(list));
     primary.id = 'primary';
     const browse = tag('ytd-browse', '', primary);
     browse.setAttribute('page-subtype', 'playlist');
