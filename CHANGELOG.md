@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- Select all and Clear no longer freeze the page on very long playlists.
+- With YouTube in Persian, Arabic or Hebrew the box sits on the picture. It covered the menu button.
+- The bar fits in a narrow window.
+
 ## 1.0.2
 
 - Remove works again. YouTube took away the page function it used, so it only said that the extension needs an update.
