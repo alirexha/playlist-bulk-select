@@ -4,7 +4,7 @@ every request to www.youtube.com is answered from test/fixture/, and anything el
 
 Setup:   pip install -r test/requirements.txt && playwright install chromium
 Run:     python test/run.py
-         python test/run.py --packed dist/playlist-bulk-select-1.0.2.zip   (test a packed file)
+         python test/run.py --packed dist/playlist-bulk-select-1.0.3.zip   (test a packed file)
          python test/run.py --picture docs/screenshot.png      (make the README picture)
 """
 import argparse
@@ -290,6 +290,26 @@ def run(p, ext, profile):
     page.wait_for_timeout(1500)
     s = state()
     check("other people's playlists: Select all loads all 130 and nothing else", s["count"] == "130 selected" and s["boxes"] == 130, s["count"])
+
+    # YouTube in Persian or Arabic runs from right to left, and the picture is on the right.
+    page.evaluate("document.documentElement.dir = 'rtl'")
+    on_picture = page.evaluate("""() => {
+      const b = document.querySelector('.ytpb-check').getBoundingClientRect(), p = document.querySelector('.pic').getBoundingClientRect();
+      return b.left >= p.left && b.left < p.right;
+    }""")
+    check("right to left: the box is on the picture", on_picture)
+    check("right to left: the bar stays in English order", page.evaluate("document.querySelector('.ytpb-count').getBoundingClientRect().left < document.querySelector('.ytpb-primary').getBoundingClientRect().left"))
+
+    # The longest bar in a narrow window.
+    page.set_viewport_size({"width": 420, "height": 800})
+    load("list=MINE")
+    box.nth(0).click()
+    press("all")
+    page.wait_for_function("document.querySelector('.ytpb-count').textContent === '130 selected'")
+    press("remove")
+    left, right = page.evaluate("(b => [b.left, b.right])(document.querySelector('.ytpb-bar').getBoundingClientRect())")
+    check("a narrow window shows the whole bar", left >= 0 and right <= 420, f"{left:.0f} to {right:.0f} of 420")
+    page.set_viewport_size({"width": 1280, "height": 900})
 
     allowed = {f"GET {ORIGIN}/playlist", f"POST {ORIGIN}/youtubei/v1/browse/edit_playlist"}
     extra = {r for r in fake.requests if r not in allowed and not r.startswith(f"GET {ORIGIN}/art/") and not r.endswith("/favicon.ico")}

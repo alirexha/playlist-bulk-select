@@ -31,7 +31,7 @@ html[dark] {
 .ytpb-check {
   position: absolute;
   top: 6px;
-  left: 6px;
+  inset-inline-start: 6px; /* on the picture, also where YouTube runs from right to left */
   z-index: 5;
   width: 26px;
   height: 26px;
@@ -49,6 +49,8 @@ html[dark] {
   opacity: 0;
   transition: opacity 0.14s ease-out, background-color 0.14s ease-out, transform 0.1s ease-out;
 }
+
+html.ytpb-bulk .ytpb-check:not(.ytpb-near) { transition: none; }
 
 .ytpb-check svg {
   width: 18px;
@@ -85,6 +87,8 @@ yt-lockup-view-model.ytpb-selected {
 }
 
 /* ---------- floating action bar ---------- */
+
+.ytpb-ui { direction: ltr; } /* the words are English in every YouTube language */
 
 .ytpb-bar {
   position: fixed;
@@ -177,6 +181,14 @@ yt-lockup-view-model.ytpb-selected {
 html[dark] .ytpb-toast { background: #f1f1f1; color: #0f0f0f; }
 .ytpb-toast.ytpb-raised { bottom: 84px; }
 .ytpb-toast.ytpb-show { opacity: 1; transform: translate(-50%, 0); }
+
+/* A narrow window: the bar with Remove needs 462px at full size. */
+@media (max-width: 500px) {
+  .ytpb-bar { gap: 0; font-size: 13px; }
+  .ytpb-bar button { padding: 0 9px; }
+  .ytpb-count { padding: 0 8px; }
+  .ytpb-sep { display: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ytpb-check, .ytpb-bar, .ytpb-bar:not(.ytpb-show), .ytpb-bar button, .ytpb-toast { transition: none; }

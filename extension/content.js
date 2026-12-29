@@ -42,12 +42,10 @@
     let videoId = d?.videoId || null;
     let index = d?.index?.simpleText ?? '';
     if (!videoId) {
-      const a = row.querySelector('a#video-title, a#thumbnail, a[href*="watch?v="]');
-      try {
-        const u = a && new URL(a.href);
-        videoId = u?.searchParams.get('v') || null;
-        index = u?.searchParams.get('index') || index;
-      } catch { /* link not rendered yet */ }
+      // Read as text: a URL object per row took most of a sync on a long list.
+      const href = row.querySelector('a#video-title, a#thumbnail, a[href*="watch?v="]')?.getAttribute('href') || '';
+      videoId = href.match(/[?&]v=([\w-]+)/)?.[1] || null;
+      index = href.match(/[?&]index=(\d+)/)?.[1] || index;
     }
     const setVideoId = d?.setVideoId || null;
     const key = setVideoId || (videoId ? `${videoId}@${index}` : null);
@@ -156,8 +154,8 @@
     const me = row && info(row);
     if (!me?.key) return;
     const turnOn = !selected.has(me.key);
-    const list = current();
-    const from = e.shiftKey && anchorKey ? list.findIndex(i => i.key === anchorKey) : -1;
+    const list = e.shiftKey && anchorKey ? current() : []; // only a range needs the whole list
+    const from = list.findIndex(i => i.key === anchorKey);
     const to = list.findIndex(i => i.key === me.key);
     if (from >= 0 && to >= 0) {
       const [lo, hi] = from < to ? [from, to] : [to, from];
@@ -414,6 +412,22 @@
 
   // ---------- render ----------
 
+  // Many boxes change together: let only those on screen fade. Thousands of fades at once freeze the page.
+  let bulkTimer = 0;
+  function fadeOnScreenOnly(items) {
+    const html = document.documentElement;
+    for (const b of html.querySelectorAll('.ytpb-near')) b.classList.remove('ytpb-near');
+    for (const { row } of items) {
+      const box = row.getBoundingClientRect();
+      if (box.top > innerHeight) break;
+      if (box.bottom > 0) row.querySelector('.ytpb-check')?.classList.add('ytpb-near');
+    }
+    html.classList.add('ytpb-bulk');
+    clearTimeout(bulkTimer);
+    bulkTimer = setTimeout(() => html.classList.remove('ytpb-bulk'), 300);
+  }
+
+  let shown = 0; // ticks on the page after the last sync
   function sync() {
     try {
       mountUI();
@@ -425,6 +439,10 @@
         const present = new Set(items.map(i => i.key));
         for (const k of selected) if (!present.has(k)) selected.delete(k);
       }
+      const chosen = items.filter(i => selected.has(i.key));
+      const show = busy || chosen.length > 0;
+      if (Math.abs(chosen.length - shown) > 1 || show !== document.documentElement.classList.contains('ytpb-selecting')) fadeOnScreenOnly(items);
+      shown = chosen.length;
       for (const it of items) {
         const host = it.row.querySelector('ytd-thumbnail') || it.row;
         let box = host.querySelector(':scope > .ytpb-check');
@@ -437,8 +455,6 @@
         if (box.getAttribute('aria-checked') !== String(on)) box.setAttribute('aria-checked', String(on));
         it.row.classList.toggle('ytpb-selected', on);
       }
-      const chosen = items.filter(i => selected.has(i.key));
-      const show = busy || chosen.length > 0;
       document.documentElement.classList.toggle('ytpb-selecting', show);
       bar.classList.toggle('ytpb-show', show);
       toastEl.classList.toggle('ytpb-raised', show);
@@ -451,11 +467,19 @@
     }
   }
 
+  // A sync reads every row, and a playing preview changes the page all the time. So after each one rest
+  // ten times as long as it took: nothing on a short list, a tenth of a second or two on thousands of rows.
   let queued = false;
+  let restUntil = 0;
   function queueSync() {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; sync(); });
+    setTimeout(() => requestAnimationFrame(() => {
+      const t0 = performance.now();
+      queued = false;
+      sync();
+      restUntil = performance.now() + 10 * (performance.now() - t0);
+    }), Math.max(0, restUntil - performance.now()));
   }
 
   new MutationObserver(muts => {
@@ -472,7 +496,7 @@
       selected.clear();
       anchorKey = null;
       resetConfirm();
-      queueSync();
+      requestAnimationFrame(sync); // at once: the old bar must not stay
     });
   }
 
