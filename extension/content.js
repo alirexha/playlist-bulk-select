@@ -469,17 +469,23 @@
 
   // A sync reads every row, and a playing preview changes the page all the time. So after each one rest
   // ten times as long as it took: nothing on a short list, a tenth of a second or two on thousands of rows.
-  let queued = false;
+  let framed = false;
+  let restTimer = 0;
   let restUntil = 0;
-  function queueSync() {
-    if (queued) return;
-    queued = true;
-    setTimeout(() => requestAnimationFrame(() => {
+  function queueSync(atOnce) {
+    if (framed) return;
+    const rest = atOnce ? 0 : restUntil - performance.now();
+    if (rest > 0) {
+      restTimer ||= setTimeout(() => { restTimer = 0; queueSync(true); }, rest);
+      return;
+    }
+    framed = true;
+    requestAnimationFrame(() => {
       const t0 = performance.now();
-      queued = false;
+      framed = false;
       sync();
       restUntil = performance.now() + 10 * (performance.now() - t0);
-    }), Math.max(0, restUntil - performance.now()));
+    });
   }
 
   new MutationObserver(muts => {
@@ -496,7 +502,7 @@
       selected.clear();
       anchorKey = null;
       resetConfirm();
-      requestAnimationFrame(sync); // at once: the old bar must not stay
+      queueSync(true); // at once: the old bar must not stay
     });
   }
 
